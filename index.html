@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>星际飞行员</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center;
+      overflow: hidden; background: #050915;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #e9f6ff;
+    }
+    .shell { width: min(94vw, 480px); }
+    .topbar { display: flex; justify-content: space-between; align-items: end; padding: 0 4px 12px; }
+    .brand { letter-spacing: .18em; font-size: 13px; color: #7cd6ff; }
+    .hint { font-size: 12px; color: #91a4bc; }
+    .game-wrap { position: relative; border: 1px solid #26436c; border-radius: 18px; overflow: hidden; box-shadow: 0 0 50px #0b4f9870, inset 0 0 30px #001327; }
+    canvas { display: block; width: 100%; height: auto; background: #071226; }
+    .overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 28px; text-align: center; background: linear-gradient(#041125aa, #060a18d9); }
+    .panel h1 { margin: 0 0 10px; font-size: clamp(29px, 8vw, 42px); letter-spacing: .12em; text-shadow: 0 0 20px #37c8ff; }
+    .panel p { margin: 0 0 22px; line-height: 1.7; color: #c2d8eb; font-size: 14px; }
+    button { border: 1px solid #75e5ff; background: #0c74a8; color: white; padding: 11px 27px; border-radius: 999px; cursor: pointer; font: inherit; font-weight: 700; letter-spacing: .08em; box-shadow: 0 0 20px #1198cc88; }
+    button:hover { background: #109bd5; transform: translateY(-1px); }
+    .mobile { display:none; justify-content: space-between; margin-top: 15px; user-select:none; }
+    .mobile button { width: 31%; padding: 13px 0; font-size: 20px; opacity:.86; }
+    @media (pointer: coarse) { .mobile { display:flex; } .hint { display:none; } }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="topbar"><span class="brand">✦ STAR PILOT</span><span class="hint">← → / A D 移动　空格 发射　P 暂停</span></div>
+    <div class="game-wrap">
+      <canvas id="game" width="480" height="700" aria-label="飞机大战游戏"></canvas>
+      <section class="overlay" id="overlay">
+        <div class="panel"><h1 id="title">飞机大战</h1><p id="message">驾驶战机，守住这片星空。<br>击落敌机，尽可能获得高分！</p><button id="start">开始游戏</button></div>
+      </section>
+    </div>
+    <div class="mobile"><button data-key="left">◀</button><button data-key="fire">●</button><button data-key="right">▶</button></div>
+  </main>
+<script>
+(() => {
+  const canvas = document.querySelector('#game'), ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const overlay = document.querySelector('#overlay'), title = document.querySelector('#title'), message = document.querySelector('#message'), start = document.querySelector('#start');
+  const keys = {}, stars = Array.from({length: 90}, () => ({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.7+.3,s:Math.random()*65+25}));
+  let player, bullets, enemies, particles, score, lives, elapsed, spawnTimer, last, running, paused, raf;
+  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+  function reset(){ player={x:W/2,y:H-70,w:34,h:42,cooldown:0,invincible:0}; bullets=[]; enemies=[]; particles=[]; score=0; lives=3; elapsed=0; spawnTimer=0; }
+  function burst(x,y,color,count=14){ for(let i=0;i<count;i++){ const a=Math.random()*Math.PI*2,s=40+Math.random()*150; particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.3+Math.random()*.45,max:.7,color}); } }
+  function shoot(){ if(player.cooldown<=0){ bullets.push({x:player.x,y:player.y-25,vy:-560}); player.cooldown=.19; } }
+  function spawn(){ const hard = Math.min(3, elapsed/35); const big=Math.random()<.14+hard*.04; enemies.push({x:32+Math.random()*(W-64),y:-45,w:big?46:31,h:big?43:29,hp:big?3:1,speed:(big?75:120)+Math.random()*55+hard*16,big,phase:Math.random()*6}); }
+  function hit(a,b){ return Math.abs(a.x-b.x)<(a.w+b.w)/2 && Math.abs(a.y-b.y)<(a.h+b.h)/2; }
+  function update(dt){
+    elapsed+=dt; stars.forEach(s=>{s.y+=s.s*dt;if(s.y>H){s.y=0;s.x=Math.random()*W;}});
+    const dir=(keys.left||keys.a?-1:0)+(keys.right||keys.d?1:0); player.x=clamp(player.x+dir*330*dt,25,W-25); player.cooldown-=dt; player.invincible-=dt;
+    if(keys.fire) shoot(); spawnTimer-=dt; if(spawnTimer<=0){spawn();spawnTimer=Math.max(.28,.86-elapsed*.012)+Math.random()*.35;}
+    bullets.forEach(b=>b.y+=b.vy*dt); bullets=bullets.filter(b=>b.y>-20);
+    enemies.forEach(e=>{ e.y+=e.speed*dt; e.x+=Math.sin(elapsed*2+e.phase)*(e.big?18:30)*dt; });
+    for(const b of bullets){ for(const e of enemies){if(!e.dead&&hit({x:b.x,y:b.y,w:6,h:15},e)){e.hp--;b.dead=true;burst(b.x,b.y,'#ffdd78',4);if(e.hp<=0){e.dead=true;score+=e.big?50:10;burst(e.x,e.y,e.big?'#ff643e':'#e84163',e.big?24:12);}}} }
+    bullets=bullets.filter(b=>!b.dead);
+    for(const e of enemies){ if(!e.dead && e.y>H+50) e.dead=true; if(!e.dead && player.invincible<=0 && hit(player,e)){e.dead=true; lives--;player.invincible=1.5;burst(player.x,player.y,'#71e9ff',28);if(lives<=0){ end(); return; }} }
+    enemies=enemies.filter(e=>!e.dead);
+    particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=120*dt;p.life-=dt;});particles=particles.filter(p=>p.life>0);
+  }
+  function triangle(x,y,w,h,color,flip=false){ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x,y+(flip?h/2:-h/2));ctx.lineTo(x-w/2,y+(flip?-h/2:h/2));ctx.lineTo(x+w/2,y+(flip?-h/2:h/2));ctx.closePath();ctx.fill();}
+  function draw(){
+    ctx.clearRect(0,0,W,H); const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#071a36');g.addColorStop(1,'#030611');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+    stars.forEach(s=>{ctx.globalAlpha=.35+Math.sin(elapsed*2+s.x)*.3;ctx.fillStyle='#c7edff';ctx.fillRect(s.x,s.y,s.r,s.r);});ctx.globalAlpha=1;
+    bullets.forEach(b=>{ctx.fillStyle='#7ff5ff';ctx.shadowColor='#1bdfff';ctx.shadowBlur=12;ctx.fillRect(b.x-2,b.y-10,4,17);});ctx.shadowBlur=0;
+    enemies.forEach(e=>{ctx.save();ctx.translate(e.x,e.y);ctx.fillStyle=e.big?'#b62d52':'#d7435b';ctx.shadowColor='#ff3156';ctx.shadowBlur=12;triangle(0,0,e.w,e.h,'#d43c5a',true);ctx.fillStyle='#ff9a7a';ctx.fillRect(-e.w*.22,-4,e.w*.44,7);if(e.big){ctx.strokeStyle='#ffce6b';ctx.lineWidth=2;ctx.strokeRect(-e.w*.29,-e.h*.25,e.w*.58,4);}ctx.restore();});ctx.shadowBlur=0;
+    particles.forEach(p=>{ctx.globalAlpha=p.life/p.max;ctx.fillStyle=p.color;ctx.fillRect(p.x-2,p.y-2,4,4);});ctx.globalAlpha=1;
+    if(player.invincible<=0 || Math.floor(player.invincible*11)%2===0){ctx.save();ctx.translate(player.x,player.y);ctx.shadowColor='#39dfff';ctx.shadowBlur=20;triangle(0,0,player.w,player.h,'#2db8e9');ctx.fillStyle='#d4fbff';ctx.beginPath();ctx.arc(0,-7,7,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fe8d42';ctx.fillRect(-7,20,14,10);ctx.restore();}ctx.shadowBlur=0;
+    ctx.fillStyle='#dff6ff';ctx.font='700 21px -apple-system, sans-serif';ctx.fillText('得分  '+String(score).padStart(5,'0'),20,38);ctx.fillStyle='#ff8e9e';ctx.fillText('♥ '.repeat(lives),W-95,38);
+    if(paused&&running){ctx.fillStyle='#00000099';ctx.fillRect(0,0,W,H);ctx.fillStyle='white';ctx.textAlign='center';ctx.font='700 34px -apple-system, sans-serif';ctx.fillText('已暂停',W/2,H/2);ctx.textAlign='left';}
+  }
+  function loop(t){const dt=Math.min(.04,(t-last)/1000||0);last=t;if(running&&!paused)update(dt);draw();raf=requestAnimationFrame(loop);}
+  function begin(){ reset();running=true;paused=false;overlay.style.display='none';last=performance.now(); }
+  function end(){running=false;title.textContent='任务结束';message.innerHTML=`本次得分 <strong style="color:#7cecff;font-size:24px">${score}</strong><br>再来一次，冲击更高纪录！`;start.textContent='重新开始';overlay.style.display='grid';}
+  start.addEventListener('click',begin);
+  addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['arrowleft','arrowright',' ','a','d','p'].includes(k))e.preventDefault();if(k==='arrowleft')keys.left=true;if(k==='arrowright')keys.right=true;if(k==='a')keys.a=true;if(k==='d')keys.d=true;if(k===' ')keys.fire=true;if(k==='p'&&running)paused=!paused;});
+  addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(k==='arrowleft')keys.left=false;if(k==='arrowright')keys.right=false;if(k==='a')keys.a=false;if(k==='d')keys.d=false;if(k===' ')keys.fire=false;});
+  document.querySelectorAll('.mobile button').forEach(b=>{const set=v=>{keys[b.dataset.key]=v;};b.addEventListener('pointerdown',e=>{e.preventDefault();set(true)});['pointerup','pointercancel','pointerleave'].forEach(n=>b.addEventListener(n,()=>set(false)));});
+  reset();last=performance.now();raf=requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
